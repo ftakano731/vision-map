@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Vision Map Pro Drive版</title>
+
+<style>
+body {
+    margin: 0;
+    overflow: hidden;
+    background: #111;
+    font-family: "Yu Gothic", sans-serif;
+}
+
+#ui {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 10;
+    background: rgba(0,0,0,0.7);
+    padding: 10px;
+    border-radius: 10px;
+}
+
+button {
+    margin: 3px;
+    padding: 6px 10px;
+    cursor: pointer;
+}
+
+input {
+    display: none;
+}
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+    <button onclick="addImage()">画像追加</button>
+    <button onclick="zoomIn()">＋</button>
+    <button onclick="zoomOut()">－</button>
+    <button onclick="toggleAdmin()">管理モード</button>
+    <button onclick="exportJSON()">書き出し</button>
+    <button onclick="document.getElementById('import').click()">読み込み</button>
+</div>
+
+<input type="file" id="fileInput" accept="image/*">
+<input type="file" id="import" accept="application/json">
+
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+/* =====================
+   状態
+===================== */
+let scale = 1;
+let offsetX = 0;
+let offsetY = 0;
+
+let admin = false;
+let dragging = null;
+let dragOffsetX = 0;
+let dragOffsetY = 0;
+
+/* =====================
+   データ
+===================== */
+let cards = JSON.parse(localStorage.getItem("cards") || "null");
+if (!cards) cards = [];
+
+/* =====================
+   描画
+===================== */
+function draw() {
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    ctx.save();
+
+    ctx.translate(canvas.width/2, canvas.height/2);
+    ctx.scale(scale, scale);
+    ctx.translate(offsetX, offsetY);
+
+    for (let c of cards) {
+        drawCard(c);
+    }
+
+    ctx.restore();
+
+    requestAnimationFrame(draw);
+}
+
+/* =====================
+   画像描画（Drive対応）
+===================== */
+function drawCard(c) {
+    const w = 200, h = 140;
+
+    const img = new Image();
+    img.src = c.img;
+
+    ctx.drawImage(img, c.x, c.y, w, h);
+}
+
+/* =====================
+   座標変換
+===================== */
+function getMouse(e) {
+    return {
+        x: (e.clientX - canvas.width/2) / scale - offsetX,
+        y: (e.clientY - canvas.height/2) / scale - offsetY
+    };
+}
+
+function hit(c, p) {
+    return (
+        p.x > c.x &&
+        p.x < c.x + 200 &&
+        p.y > c.y &&
+        p.y < c.y + 140
+    );
+}
+
+/* =====================
+   ドラッグ
+===================== */
+canvas.addEventListener("mousedown", (e) => {
+    if (!admin) return;
+
+    const pos = getMouse(e);
+
+    for (let i = cards.length - 1; i >= 0; i--) {
+        const c = cards[i];
+
+        if (hit(c, pos)) {
+            dragging = c;
+            dragOffsetX = pos.x - c.x;
+            dragOffsetY = pos.y - c.y;
+            return;
+        }
+    }
+});
+
+canvas.addEventListener("mousemove", (e) => {
+    if (!dragging || !admin) return;
+
+    const pos = getMouse(e);
+
+    dragging.x = pos.x - dragOffsetX;
+    dragging.y = pos.y - dragOffsetY;
+});
+
+canvas.addEventListener("mouseup", () => {
+    if (dragging) save();
+    dragging = null;
+});
+
+/* =====================
+   画像追加（Drive or ローカル）
+===================== */
+document.getElementById("fileInput").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+
+    reader.onload = function(ev) {
+        cards.push({
+            id: Date.now(),
+            x: 0,
+            y: 0,
+            img: ev.target.result
+        });
+
+        save();
+    };
+
+    reader.readAsDataURL(file);
+});
+
+function addImage(){
+    document.getElementById("fileInput").click();
+}
+
+/* =====================
+   ズーム
+===================== */
+function zoomIn(){ scale *= 1.1; }
+function zoomOut(){ scale /= 1.1; }
+
+/* =====================
+   管理モード
+===================== */
+function toggleAdmin(){
+    admin = !admin;
+    alert(admin ? "管理ON" : "閲覧ON");
+}
+
+/* =====================
+   保存
+===================== */
+function save(){
+    localStorage.setItem("cards", JSON.stringify(cards));
+}
+
+/* =====================
+   JSON書き出し
+===================== */
+function exportJSON(){
+    const blob = new Blob([JSON.stringify(cards, null, 2)], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "vision-map.json";
+    a.click();
+}
+
+/* =====================
+   JSON読み込み
+===================== */
+document.getElementById("import").addEventListener("change", (e)=>{
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+
+    reader.onload = function(ev){
+        cards = JSON.parse(ev.target.result);
+        save();
+    };
+
+    reader.readAsText(file);
+});
+
+/* =====================
+   起動
+===================== */
+draw();
+</script>
+
+</body>
+</html>
